@@ -52,6 +52,30 @@ function toast(msg, ms = 3000) {
   }
 }
 
+let busyLoader = null;
+
+function showBusy(message) {
+  hideBusy();
+  try {
+    const loader = acodeRef.require('loader');
+    loader.create('Age WebDAV', message);
+    busyLoader = loader;
+  } catch {
+    // 老版本没有 loader 模块时退回短 toast
+    toast(message, 1500);
+  }
+}
+
+function hideBusy() {
+  if (!busyLoader) return;
+  try {
+    busyLoader.destroy();
+  } catch {
+    /* ignore */
+  }
+  busyLoader = null;
+}
+
 function alertBox(title, message) {
   const alert = acodeRef.require('alert');
   alert(esc(title), esc(message).replace(/\n/g, '<br>'));
@@ -358,11 +382,9 @@ async function cmdEncryptUpload() {
     const ok = await confirmBox('加密并上传', `文件：${srcName}\n目标：${target}\n\n使用公钥加密后上传？`);
     if (!ok) return;
 
-    toast('正在加密…', 8000);
+    showBusy('正在加密并上传…');
     const encrypted = ageEncrypt(text, cfg.publicKey.trim());
     if (!isArmored(encrypted)) throw new Error('内部错误：输出不是 age armor 格式');
-
-    toast('正在上传…', 8000);
     await ensureRemoteDir();
     const res = await dav(target, {
       method: 'PUT',
@@ -370,13 +392,15 @@ async function cmdEncryptUpload() {
       body: encrypted,
     });
     if (![200, 201, 204].includes(res.status)) throw await statusError(res, '上传');
+    hideBusy();
 
-    toast('已加密上传：' + name, 5000);
+    toast('已加密上传：' + name, 3500);
     acodeRef.pushNotification?.('Age WebDAV', '已上传 ' + name, {
       autoClose: true,
       type: 'success',
     });
   } catch (e) {
+    hideBusy();
     fail('加密上传失败', e);
   }
 }
@@ -411,11 +435,10 @@ async function cmdOpenRemote() {
     if (!(await ensureConfigured(true))) return;
     const name = await pickRemoteFile();
     if (!name) return;
-    toast('正在下载…', 8000);
+    showBusy('正在下载并解密…');
     const res = await dav(fileUrl(name));
     if (![200, 206].includes(res.status)) throw await statusError(res, '下载');
     const buf = new Uint8Array(await res.arrayBuffer());
-    toast('正在解密…', 8000);
     const plain = dec.decode(ageDecrypt(buf, secrets.privateKey.trim()));
     const plainName = plainNameFrom(name);
     const f = openTextTab(plainName, plain);
@@ -424,8 +447,10 @@ async function cmdOpenRemote() {
     } catch {
       /* ignore */
     }
-    toast('已解密：' + plainName + '（修改后可再次加密上传）', 5000);
+    hideBusy();
+    toast('已解密：' + plainName + '（修改后可再次加密上传）', 3500);
   } catch (e) {
+    hideBusy();
     fail('打开远程文件失败', e);
   }
 }
@@ -438,6 +463,7 @@ async function cmdDecryptCurrent() {
     if (!isArmored(text)) {
       throw new Error('当前文件不是 age 加密文件（应以 -----BEGIN AGE ENCRYPTED FILE----- 开头）');
     }
+    showBusy('正在解密…');
     const plain = dec.decode(ageDecrypt(text, secrets.privateKey.trim()));
     let plainName = plainNameFrom(srcName);
     if (plainName === srcName) plainName = srcName + '.decrypted.yaml';
@@ -454,16 +480,19 @@ async function cmdDecryptCurrent() {
         const EditorFile = acodeRef.require('editorFile') || acodeRef.require('EditorFile');
         new EditorFile(plainName, { uri: newUrl, text: plain, render: true });
         opened = true;
-        toast('已解密并保存：' + plainName, 5000);
+        hideBusy();
+        toast('已解密并保存：' + plainName, 3500);
       } catch (e) {
         console.warn('写回本地失败，改为未保存标签页', e);
       }
     }
     if (!opened) {
       openTextTab(plainName, plain);
-      toast('已解密到新标签页：' + plainName, 5000);
+      hideBusy();
+      toast('已解密到新标签页：' + plainName, 3500);
     }
   } catch (e) {
+    hideBusy();
     fail('解密失败', e);
   }
 }

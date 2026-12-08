@@ -94,6 +94,13 @@ const acode = {
         };
       case 'toast':
         return (msg) => T.log('[toast] ' + msg);
+      case 'loader':
+        return {
+          create(title, msg) { T.loader = msg; T.log('[loader] ' + msg); },
+          destroy() { T.loader = null; T.log('[loader] destroy'); },
+          hide() {},
+          show() {},
+        };
       case 'editorfile':
         return EditorFile;
       case 'fs':
