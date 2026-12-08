@@ -41,10 +41,15 @@ const page = {
 };
 
 const ctx = {
-  getSecret: async (k, d = '') => (T.secrets.has(k) ? T.secrets.get(k) : d),
-  setSecret: async (k, v) => { T.secrets.set(k, v); },
-  deleteSecret: async (k) => { T.secrets.delete(k); },
-  clearAllSecrets: async () => T.secrets.clear(),
+  getSecret: async (k, d = '') => {
+    const v = localStorage.getItem('test:secret:' + k);
+    return v === null ? d : v;
+  },
+  setSecret: async (k, v) => { localStorage.setItem('test:secret:' + k, v); },
+  deleteSecret: async (k) => { localStorage.removeItem('test:secret:' + k); },
+  clearAllSecrets: async () => {
+    Object.keys(localStorage).filter((x) => x.startsWith('test:secret:')).forEach((x) => localStorage.removeItem(x));
+  },
 };
 
 class EditorFile {

@@ -1,6 +1,6 @@
 {
   "name": "acode-age-webdav",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Acode plugin: age (ML-KEM-768 + X25519) encrypt edited YAML and upload via WebDAV",

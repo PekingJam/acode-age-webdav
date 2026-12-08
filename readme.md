@@ -11,7 +11,7 @@ Acode 插件：用 **age（ML-KEM-768 + X25519 混合，后量子）** 加密当
 Acode 侧边栏 **Extensions** → `+` → **Remote**，粘贴：
 
 ```
-https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.0.1/acode-age-webdav.zip
+https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.1.0/acode-age-webdav.zip
 ```
 
 **方式二：本地 zip**
@@ -21,6 +21,8 @@ https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.0.1/acode-age-webdav.z
 安装后点右侧 **Age** 侧边按钮（或命令面板搜索 `Age`）打开设置。
 
 ## 首次配置
+
+设置页顶部的快捷按钮：加密上传 / 仅上传 / 从远程打开 / 解密当前文件。
 
 设置页填写：
 
@@ -35,8 +37,9 @@ https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.0.1/acode-age-webdav.z
 ## 命令
 
 - **Age: 加密当前文件并上传到 WebDAV** — 取编辑器当前内容（含未保存修改），加密成 `.age` 后 PUT 到远程目录。上传前会确认目标 URL。
-- **Age: 从 WebDAV 下载并解密编辑** — 列出远程目录，选择文件；解密后以新标签页打开（未保存状态），改完再执行上一条即可覆盖回远程。
-- **Age: 解密当前加密文件** — 当前打开的 `.age` 文件就地解密：能写回同目录就另存为 `.yaml` 并打开，否则开新标签页。
+- **Age: 仅上传当前文件（不加密）** — 明文 YAML 直接上传，不做加密；适合公开配置或服务端自行处理的场景。
+- **Age: 从 WebDAV 打开（自动识别加密/明文）** — 列出远程目录；`.age` 密文自动解密，普通文本直接打开编辑。只有密文才需要私钥。
+- **Age: 解密当前加密文件** — 当前打开的 `.age` 文件就地解密：能写回同目录就另存为 `.yaml` 并打开，否则开新标签页。不需要 WebDAV 配置。
 - **Age WebDAV: 设置** — 服务器、认证、密钥。
 
 ## 与 mihomo 配合

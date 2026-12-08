@@ -317,40 +317,13 @@ function fmtSize(n) {
 
 // ---------------- 命令 ----------------
 
-async function ensureConfigured(needPrivate) {
+async function ensureServer() {
   if (!baseUrl()) {
     alertBox('未配置', '请先打开「Age WebDAV 设置」填写 WebDAV 地址。');
     showSettings();
     return false;
   }
   await secretsReady;
-  if (!needPrivate) {
-    if (!cfg.publicKey) {
-      alertBox('未配置公钥', '请先在「Age WebDAV 设置」里填写或生成 age 公钥。');
-      showSettings();
-      return false;
-    }
-    try {
-      validatePublicKey(cfg.publicKey);
-    } catch (e) {
-      alertBox('公钥无效', errText(e));
-      showSettings();
-      return false;
-    }
-  }
-  if (needPrivate && !secrets.privateKey) {
-    const key = await ask('输入 age 私钥（AGE-SECRET-KEY-…）', '', { placeholder: 'AGE-SECRET-KEY-PQ-1…' });
-    if (!key) return false;
-    try {
-      publicKeyFromSecret(key);
-    } catch (e) {
-      alertBox('私钥无效', errText(e));
-      return false;
-    }
-    secrets.privateKey = key.trim();
-    const save = await confirmBox('保存私钥？', '把私钥加密保存在 Acode 的插件安全存储中？');
-    if (save) await setSecret(SECRET_PRIVATE_KEY, secrets.privateKey);
-  }
   if ((cfg.auth === 'basic' || cfg.auth === 'bearer') && !secrets.password) {
     const pw = await ask(cfg.auth === 'bearer' ? '输入 WebDAV Bearer 令牌' : '输入 WebDAV 密码', '');
     if (pw === null) return false;
@@ -361,48 +334,102 @@ async function ensureConfigured(needPrivate) {
   return true;
 }
 
-async function cmdEncryptUpload() {
+async function ensurePublicKey() {
+  await secretsReady;
+  if (!cfg.publicKey) {
+    alertBox('未配置公钥', '请先在「Age WebDAV 设置」里填写或生成 age 公钥。');
+    showSettings();
+    return false;
+  }
   try {
-    if (!(await ensureConfigured(false))) return;
+    validatePublicKey(cfg.publicKey);
+  } catch (e) {
+    alertBox('公钥无效', errText(e));
+    showSettings();
+    return false;
+  }
+  return true;
+}
+
+async function ensurePrivateKey() {
+  await secretsReady;
+  if (secrets.privateKey) return true;
+  const key = await ask('输入 age 私钥（AGE-SECRET-KEY-…）', '', { placeholder: 'AGE-SECRET-KEY-PQ-1…' });
+  if (!key) return false;
+  try {
+    publicKeyFromSecret(key);
+  } catch (e) {
+    alertBox('私钥无效', errText(e));
+    return false;
+  }
+  secrets.privateKey = key.trim();
+  const save = await confirmBox('保存私钥？', '把私钥加密保存在 Acode 的插件安全存储中？');
+  if (save) await setSecret(SECRET_PRIVATE_KEY, secrets.privateKey);
+  return true;
+}
+
+async function cmdUpload(encrypt) {
+  try {
+    if (!(await ensureServer())) return;
+    if (encrypt && !(await ensurePublicKey())) return;
+
     const text = currentText();
     const srcName = currentName();
-    let stem = srcName.replace(/\.age$/i, '');
-    if (!/\.ya?ml$/i.test(stem)) {
-      const go = await confirmBox('不是 YAML 文件', `当前文件是 ${srcName}，仍要继续加密上传吗？`);
-      if (!go) return;
-    }
     const af = activeFile();
-    const defaultName = (af && af._ageRemoteName) || stem + '.age';
+    let defaultName;
+    if (encrypt) {
+      const stem = srcName.replace(/\.age$/i, '');
+      if (!/\.ya?ml$/i.test(stem)) {
+        const go = await confirmBox('不是 YAML 文件', `当前文件是 ${srcName}，仍要继续加密上传吗？`);
+        if (!go) return;
+      }
+      defaultName = (af && af._ageRemoteName) || stem + '.age';
+    } else {
+      defaultName = srcName;
+    }
+
     let name = await ask('远程文件名', defaultName, { required: true });
     if (name === null) return;
     name = name.trim().replace(/^\/+/, '');
     if (!name) return;
 
     const target = fileUrl(name);
-    const ok = await confirmBox('加密并上传', `文件：${srcName}\n目标：${target}\n\n使用公钥加密后上传？`);
+    const ok = await confirmBox(
+      encrypt ? '加密并上传' : '仅上传（不加密）',
+      `文件：${srcName}\n目标：${target}\n\n${encrypt ? '使用公钥加密后上传？' : '明文上传，不加密？'}`
+    );
     if (!ok) return;
 
-    showBusy('正在加密并上传…');
-    const encrypted = ageEncrypt(text, cfg.publicKey.trim());
-    if (!isArmored(encrypted)) throw new Error('内部错误：输出不是 age armor 格式');
+    showBusy(encrypt ? '正在加密并上传…' : '正在上传…');
+    const body = encrypt ? ageEncrypt(text, cfg.publicKey.trim()) : enc.encode(text);
+    if (encrypt && !isArmored(body)) throw new Error('内部错误：输出不是 age armor 格式');
+
     await ensureRemoteDir();
     const res = await dav(target, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/octet-stream' },
-      body: encrypted,
+      body,
     });
     if (![200, 201, 204].includes(res.status)) throw await statusError(res, '上传');
     hideBusy();
 
-    toast('已加密上传：' + name, 3500);
+    toast((encrypt ? '已加密上传：' : '已上传：') + name, 3500);
     acodeRef.pushNotification?.('Age WebDAV', '已上传 ' + name, {
       autoClose: true,
       type: 'success',
     });
   } catch (e) {
     hideBusy();
-    fail('加密上传失败', e);
+    fail(encrypt ? '加密上传失败' : '上传失败', e);
   }
+}
+
+function cmdEncryptUpload() {
+  return cmdUpload(true);
+}
+
+function cmdPlainUpload() {
+  return cmdUpload(false);
 }
 
 async function pickRemoteFile() {
@@ -423,7 +450,7 @@ async function pickRemoteFile() {
   }));
   let picked;
   try {
-    picked = await select('选择要解密的文件', options, true);
+    picked = await select('选择要打开的文件', options, true);
   } catch {
     return null;
   }
@@ -432,23 +459,43 @@ async function pickRemoteFile() {
 
 async function cmdOpenRemote() {
   try {
-    if (!(await ensureConfigured(true))) return;
+    if (!(await ensureServer())) return;
     const name = await pickRemoteFile();
     if (!name) return;
-    showBusy('正在下载并解密…');
+
+    showBusy('正在下载…');
     const res = await dav(fileUrl(name));
     if (![200, 206].includes(res.status)) throw await statusError(res, '下载');
     const buf = new Uint8Array(await res.arrayBuffer());
-    const plain = dec.decode(ageDecrypt(buf, secrets.privateKey.trim()));
-    const plainName = plainNameFrom(name);
+
+    let plain;
+    let plainName;
+    let encrypted = false;
+    if (isArmored(buf)) {
+      encrypted = true;
+      hideBusy();
+      if (!(await ensurePrivateKey())) return;
+      showBusy('正在解密…');
+      plain = dec.decode(ageDecrypt(buf, secrets.privateKey.trim()));
+      plainName = plainNameFrom(name);
+    } else {
+      for (let i = 0; i < Math.min(buf.length, 4096); i++) {
+        if (buf[i] === 0) throw new Error('该文件看起来是二进制文件，不是文本');
+      }
+      plain = dec.decode(buf);
+      plainName = name;
+    }
+
     const f = openTextTab(plainName, plain);
-    try {
-      f._ageRemoteName = name;
-    } catch {
-      /* ignore */
+    if (encrypted) {
+      try {
+        f._ageRemoteName = name;
+      } catch {
+        /* ignore */
+      }
     }
     hideBusy();
-    toast('已解密：' + plainName + '（修改后可再次加密上传）', 3500);
+    toast((encrypted ? '已解密：' : '已打开：') + plainName, 3500);
   } catch (e) {
     hideBusy();
     fail('打开远程文件失败', e);
@@ -457,12 +504,12 @@ async function cmdOpenRemote() {
 
 async function cmdDecryptCurrent() {
   try {
-    if (!(await ensureConfigured(true))) return;
     const text = currentText();
     const srcName = currentName();
     if (!isArmored(text)) {
       throw new Error('当前文件不是 age 加密文件（应以 -----BEGIN AGE ENCRYPTED FILE----- 开头）');
     }
+    if (!(await ensurePrivateKey())) return;
     showBusy('正在解密…');
     const plain = dec.decode(ageDecrypt(text, secrets.privateKey.trim()));
     let plainName = plainNameFrom(srcName);
@@ -551,6 +598,7 @@ function renderSettings() {
       <button class="sec" id="agewd-do-open">从远程打开</button>
     </div>
     <div class="row">
+      <button class="sec" id="agewd-do-upload-plain">仅上传（不加密）</button>
       <button class="sec" id="agewd-do-decrypt">解密当前文件</button>
     </div>
 
@@ -603,6 +651,10 @@ function renderSettings() {
   $('agewd-do-open').onclick = async () => {
     page.hide();
     await cmdOpenRemote();
+  };
+  $('agewd-do-upload-plain').onclick = async () => {
+    page.hide();
+    await cmdPlainUpload();
   };
   $('agewd-do-decrypt').onclick = async () => {
     page.hide();
@@ -718,8 +770,14 @@ export function init(acode, baseUrl, $page, options) {
       exec: cmdEncryptUpload,
     },
     {
+      name: 'agewebdav.upload-plain',
+      description: 'Age: 仅上传当前文件（不加密）',
+      requiresView: true,
+      exec: cmdPlainUpload,
+    },
+    {
       name: 'agewebdav.open',
-      description: 'Age: 从 WebDAV 下载并解密编辑',
+      description: 'Age: 从 WebDAV 打开（自动识别加密/明文）',
       requiresView: false,
       exec: cmdOpenRemote,
     },
