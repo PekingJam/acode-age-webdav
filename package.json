@@ -1,0 +1,20 @@
+{
+  "name": "acode-age-webdav",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Acode plugin: age (ML-KEM-768 + X25519) encrypt edited YAML and upload via WebDAV",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/age.test.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "^0.7.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

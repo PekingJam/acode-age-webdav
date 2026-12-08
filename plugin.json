@@ -1,0 +1,23 @@
+{
+  "id": "com.dandaner.agewebdav",
+  "name": "Age WebDAV",
+  "version": "1.0.0",
+  "main": "main.js",
+  "readme": "readme.md",
+  "icon": "icon.png",
+  "minVersionCode": 290,
+  "price": 0,
+  "license": "MIT",
+  "keywords": [
+    "age",
+    "webdav",
+    "encrypt",
+    "yaml",
+    "mihomo",
+    "ml-kem"
+  ],
+  "author": {
+    "name": "dandaner"
+  },
+  "repository": "https://github.com/PekingJam/acode-age-webdav"
+}

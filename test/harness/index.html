@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Age WebDAV 插件测试台</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+  #log { background: #111; color: #9f9; padding: 10px; font-size: 12px; max-height: 220px; overflow: auto; }
+  #pageHost { background: #fff; min-height: 500px; }
+</style>
+</head>
+<body>
+<pre id="log"></pre>
+<div id="pageHost"></div>
+<script>
+const logEl = document.getElementById('log');
+const T = (window.__test = {
+  text: 'port: 7890\nproxies: []\n',
+  filename: 'config.yaml',
+  uri: 'file:///storage/emulated/0/Download/config.yaml',
+  prompts: [],
+  confirms: [],
+  selects: [],
+  alerts: [],
+  files: [],
+  commands: new Map(),
+  secrets: new Map(),
+  settings: {},
+  log: (s) => { logEl.textContent += s + '\n'; logEl.scrollTop = 1e9; },
+});
+
+const pageEl = document.createElement('div');
+document.getElementById('pageHost').appendChild(pageEl);
+const page = {
+  get innerHTML() { return pageEl.innerHTML; },
+  set innerHTML(v) { pageEl.innerHTML = v; },
+  show() { T.pageShown = true; },
+  hide() { T.pageShown = false; },
+  querySelector(s) { return pageEl.querySelector(s); },
+};
+
+const ctx = {
+  getSecret: async (k, d = '') => (T.secrets.has(k) ? T.secrets.get(k) : d),
+  setSecret: async (k, v) => { T.secrets.set(k, v); },
+  deleteSecret: async (k) => { T.secrets.delete(k); },
+  clearAllSecrets: async () => T.secrets.clear(),
+};
+
+class EditorFile {
+  constructor(name, opts = {}) {
+    this.filename = name;
+    this.name = name;
+    this.text = opts.text || '';
+    this.uri = opts.uri || '';
+    this.isUnsaved = !!opts.isUnsaved;
+    T.files.push(this);
+    T.log('[EditorFile] ' + name + ' uri=' + this.uri + ' textLen=' + this.text.length);
+  }
+}
+
+const acode = {
+  setPluginInit(id, fn) {
+    T.pluginId = id;
+    T.init = fn;
+  },
+  setPluginUnmount(id, fn) { T.unmount = fn; },
+  require(name) {
+    switch (name.toLowerCase()) {
+      case 'commands':
+        return {
+          addCommand(c) { T.commands.set(c.name, c); },
+          removeCommand(n) { T.commands.delete(n); },
+        };
+      case 'prompt':
+        return async (msg, def) => {
+          const v = T.prompts.length ? T.prompts.shift() : def ?? null;
+          T.log('[prompt] ' + msg + ' -> ' + v);
+          return v;
+        };
+      case 'confirm':
+        return async (title, msg) => {
+          const v = T.confirms.length ? T.confirms.shift() : true;
+          T.log('[confirm] ' + title + ' -> ' + v);
+          return v;
+        };
+      case 'alert':
+        return (title, msg) => { T.alerts.push([title, msg]); T.log('[alert] ' + title + ': ' + msg); };
+      case 'select':
+        return async (title, items) => {
+          const v = T.selects.length ? T.selects.shift() : items[0] && items[0].value;
+          T.log('[select] ' + title + ' -> ' + v);
+          return v;
+        };
+      case 'toast':
+        return (msg) => T.log('[toast] ' + msg);
+      case 'editorfile':
+        return EditorFile;
+      case 'fs':
+        return async (dir) => ({
+          createFile: async (name, content) => {
+            T.log('[fs.createFile] ' + name + ' len=' + content.length);
+            return dir + '/' + name;
+          },
+        });
+      default:
+        throw new Error('unknown module ' + name);
+    }
+  },
+  pushNotification(title, msg) { T.log('[notify] ' + title + ': ' + msg); },
+};
+
+window.acode = acode;
+window.toast = (m) => T.log('[toast] ' + m);
+window.editorManager = {
+  activeFile: { filename: T.filename, name: T.filename, uri: T.uri },
+  editor: { state: { doc: { toString: () => T.text } } },
+};
+
+T.page = page;
+T.ctx = ctx;
+
+T.run = async (name) => {
+  const c = T.commands.get(name);
+  if (!c) throw new Error('no command ' + name);
+  return await c.exec();
+};
+
+window.__ready = (async () => {
+  try {
+    for (let i = 0; i < 300 && typeof T.init !== 'function'; i++) await new Promise((r) => setTimeout(r, 10));
+    T.log('init type=' + typeof T.init);
+    await T.init('file:///plugins/com.dandaner.agewebdav/', page, { ctx });
+    await new Promise((r) => setTimeout(r, 20));
+    T.log('ready, commands=' + Array.from(T.commands.keys()).join(','));
+  } catch (e) {
+    T.log('INIT ERROR: ' + (e && e.stack || e));
+  }
+})();
+</script>
+<script src="/main.js"></script>
+</body>
+</html>
