@@ -1,6 +1,6 @@
 # Age WebDAV
 
-Acode 插件：用 **age（ML-KEM-768 + X25519 混合，后量子）** 加密当前编辑的 YAML，并通过 **WebDAV** 上传；也可从 WebDAV 下载 `.age` 文件、解密后继续编辑。
+Acode 插件：用 **age（ML-KEM-768 + X25519 混合，后量子）** 加密当前编辑的 YAML，并通过 **WebDAV** 上传；也可从 WebDAV 打开 `.age` 文件解密后编辑，或直接打开未加密的文本文件。
 
 输出格式与 **mihomo / ClashMetaForAndroid** 的 `age-secret-key` 完全互通。
 
@@ -11,7 +11,7 @@ Acode 插件：用 **age（ML-KEM-768 + X25519 混合，后量子）** 加密当
 Acode 侧边栏 **Extensions** → `+` → **Remote**，粘贴：
 
 ```
-https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.1.0/acode-age-webdav.zip
+https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.1.1/acode-age-webdav.zip
 ```
 
 **方式二：本地 zip**

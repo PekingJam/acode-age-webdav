@@ -591,7 +591,7 @@ function renderSettings() {
   </style>
   <div class="agewd">
     <h3>Age WebDAV</h3>
-    <div class="hint">把当前编辑的 YAML 用 age（ML-KEM-768 + X25519）加密后上传到 WebDAV；也可下载远程 .age 解密编辑。私钥/密码存入 Acode 加密存储，公钥与服务器信息存在插件本地配置。</div>
+    <div class="hint">把当前编辑的 YAML 用 age（ML-KEM-768 + X25519）加密后上传到 WebDAV；也可从远程打开 .age 解密编辑，或直接打开未加密的文本文件。私钥/密码存入 Acode 加密存储，公钥与服务器信息存在插件本地配置。</div>
 
     <div class="row">
       <button id="agewd-do-upload">加密并上传当前文件</button>
