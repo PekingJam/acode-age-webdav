@@ -11,7 +11,7 @@ Acode 插件：用 **age（ML-KEM-768 + X25519 混合，后量子）** 加密当
 Acode 侧边栏 **Extensions** → `+` → **Remote**，粘贴：
 
 ```
-https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@v1.1.1/acode-age-webdav.zip
+https://cdn.jsdelivr.net/gh/PekingJam/acode-age-webdav@main/acode-age-webdav.zip
 ```
 
 **方式二：本地 zip**
