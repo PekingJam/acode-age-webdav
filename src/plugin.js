@@ -12,6 +12,7 @@ import {
   validatePublicKey,
   AgeError,
 } from './age/age.js';
+import { encodePadded as b64Encode, decode as b64Decode } from './age/base64.js';
 
 const PLUGIN_ID = 'com.dandaner.agewebdav';
 const LS_CONFIG = 'agewebdav:config';
@@ -207,10 +208,55 @@ function dirUrl() {
   return baseUrl() + encodePath(remoteDir()) + '/';
 }
 
-function plainNameFrom(remoteName) {
-  let n = String(remoteName).replace(/\.age$/i, '');
+function logicalName(remoteName) {
+  let n = String(remoteName).replace(/\.(age|b64|base64)$/i, '');
   if (!/\.[A-Za-z0-9]{1,6}$/.test(n)) n += '.yaml';
   return n || 'config.yaml';
+}
+
+function isBase64Name(name) {
+  return /\.(b64|base64)$/i.test(String(name));
+}
+
+function base64EncodeText(text) {
+  return b64Encode(enc.encode(text));
+}
+
+function base64DecodeText(text) {
+  return b64Decode(String(text).replace(/\s+/g, ''));
+}
+
+function decodeBase64ToText(text) {
+  const bytes = base64DecodeText(text);
+  if (bytes.includes(0)) throw new Error('Base64 解码后是二进制内容');
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+// 内容嗅探：只把“解码后像配置文本”的 base64 认出来，避免把普通 YAML 误判
+function looksBase64Text(text) {
+  const clean = String(text).replace(/\s+/g, '');
+  if (clean.length < 12 || clean.length % 4 !== 0) return false;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) return false;
+  let bytes;
+  try {
+    bytes = b64Decode(clean);
+  } catch {
+    return false;
+  }
+  if (bytes.length < 6 || bytes.includes(0)) return false;
+  let s;
+  try {
+    s = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  if (!/[:\n]/.test(s)) return false;
+  let printable = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (c === 9 || c === 10 || c === 13 || c >= 32) printable++;
+  }
+  return printable / s.length > 0.95;
 }
 
 async function dav(url, options = {}) {
@@ -368,7 +414,9 @@ async function ensurePrivateKey() {
   return true;
 }
 
-async function cmdUpload(encrypt) {
+async function cmdUpload(mode) {
+  const encrypt = mode === 'age';
+  const b64 = mode === 'b64';
   try {
     if (!(await ensureServer())) return;
     if (encrypt && !(await ensurePublicKey())) return;
@@ -376,16 +424,26 @@ async function cmdUpload(encrypt) {
     const text = currentText();
     const srcName = currentName();
     const af = activeFile();
+    const logical = logicalName(srcName);
     let defaultName;
     if (encrypt) {
-      const stem = srcName.replace(/\.age$/i, '');
-      if (!/\.ya?ml$/i.test(stem)) {
+      if (!/\.ya?ml$/i.test(logical)) {
         const go = await confirmBox('不是 YAML 文件', `当前文件是 ${srcName}，仍要继续加密上传吗？`);
         if (!go) return;
       }
-      defaultName = (af && af._ageRemoteName) || stem + '.age';
+      defaultName = (af && af._ageRemoteKind === 'age' && af._ageRemoteName) || logical + '.age';
+    } else if (b64) {
+      if (isArmored(text)) {
+        const go = await confirmBox('当前是密文', '编辑器里是 age 密文，仍要把它 Base64 编码后上传吗？');
+        if (!go) return;
+      }
+      defaultName = (af && af._ageRemoteKind === 'b64' && af._ageRemoteName) || logical + '.b64';
     } else {
-      defaultName = srcName;
+      if (isArmored(text)) {
+        const go = await confirmBox('当前是密文', '编辑器里是 age 密文，仍要以明文上传吗？');
+        if (!go) return;
+      }
+      defaultName = logical;
     }
 
     let name = await ask('远程文件名', defaultName, { required: true });
@@ -395,13 +453,19 @@ async function cmdUpload(encrypt) {
 
     const target = fileUrl(name);
     const ok = await confirmBox(
-      encrypt ? '加密并上传' : '仅上传（不加密）',
-      `文件：${srcName}\n目标：${target}\n\n${encrypt ? '使用公钥加密后上传？' : '明文上传，不加密？'}`
+      encrypt ? '加密并上传' : b64 ? 'Base64 编码并上传' : '仅上传（不加密）',
+      `文件：${srcName}\n目标：${target}\n\n${
+        encrypt ? '使用公钥加密后上传？' : b64 ? '编码为 Base64 后上传？' : '明文上传，不加密？'
+      }`
     );
     if (!ok) return;
 
-    showBusy(encrypt ? '正在加密并上传…' : '正在上传…');
-    const body = encrypt ? ageEncrypt(text, cfg.publicKey.trim()) : enc.encode(text);
+    showBusy(encrypt ? '正在加密并上传…' : b64 ? '正在编码并上传…' : '正在上传…');
+    const body = encrypt
+      ? ageEncrypt(text, cfg.publicKey.trim())
+      : b64
+        ? enc.encode(base64EncodeText(text))
+        : enc.encode(text);
     if (encrypt && !isArmored(body)) throw new Error('内部错误：输出不是 age armor 格式');
 
     await ensureRemoteDir();
@@ -413,23 +477,27 @@ async function cmdUpload(encrypt) {
     if (![200, 201, 204].includes(res.status)) throw await statusError(res, '上传');
     hideBusy();
 
-    toast((encrypt ? '已加密上传：' : '已上传：') + name, 3500);
+    toast((encrypt ? '已加密上传：' : b64 ? '已编码上传：' : '已上传：') + name, 3500);
     acodeRef.pushNotification?.('Age WebDAV', '已上传 ' + name, {
       autoClose: true,
       type: 'success',
     });
   } catch (e) {
     hideBusy();
-    fail(encrypt ? '加密上传失败' : '上传失败', e);
+    fail(encrypt ? '加密上传失败' : b64 ? 'Base64 上传失败' : '上传失败', e);
   }
 }
 
 function cmdEncryptUpload() {
-  return cmdUpload(true);
+  return cmdUpload('age');
 }
 
 function cmdPlainUpload() {
-  return cmdUpload(false);
+  return cmdUpload('plain');
+}
+
+function cmdB64Upload() {
+  return cmdUpload('b64');
 }
 
 async function pickRemoteFile() {
@@ -470,32 +538,48 @@ async function cmdOpenRemote() {
 
     let plain;
     let plainName;
-    let encrypted = false;
+    let kind = 'plain';
     if (isArmored(buf)) {
-      encrypted = true;
+      kind = 'age';
       hideBusy();
       if (!(await ensurePrivateKey())) return;
       showBusy('正在解密…');
       plain = dec.decode(ageDecrypt(buf, secrets.privateKey.trim()));
-      plainName = plainNameFrom(name);
+      plainName = logicalName(name);
     } else {
-      for (let i = 0; i < Math.min(buf.length, 4096); i++) {
-        if (buf[i] === 0) throw new Error('该文件看起来是二进制文件，不是文本');
+      const text = dec.decode(buf);
+      if (isBase64Name(name)) {
+        try {
+          plain = decodeBase64ToText(text);
+        } catch (e) {
+          throw new Error('文件名是 Base64，但内容不是合法的 Base64 文本：' + errText(e));
+        }
+        plainName = logicalName(name);
+        kind = 'b64';
+      } else if (looksBase64Text(text)) {
+        plain = decodeBase64ToText(text);
+        plainName = logicalName(name);
+        kind = 'b64';
+      } else {
+        for (let i = 0; i < Math.min(buf.length, 4096); i++) {
+          if (buf[i] === 0) throw new Error('该文件看起来是二进制文件，不是文本');
+        }
+        plain = text;
+        plainName = name;
       }
-      plain = dec.decode(buf);
-      plainName = name;
     }
 
     const f = openTextTab(plainName, plain);
-    if (encrypted) {
+    if (kind !== 'plain') {
       try {
         f._ageRemoteName = name;
+        f._ageRemoteKind = kind;
       } catch {
         /* ignore */
       }
     }
     hideBusy();
-    toast((encrypted ? '已解密：' : '已打开：') + plainName, 3500);
+    toast((kind === 'age' ? '已解密：' : kind === 'b64' ? '已解码：' : '已打开：') + plainName, 3500);
   } catch (e) {
     hideBusy();
     fail('打开远程文件失败', e);
@@ -512,7 +596,7 @@ async function cmdDecryptCurrent() {
     if (!(await ensurePrivateKey())) return;
     showBusy('正在解密…');
     const plain = dec.decode(ageDecrypt(text, secrets.privateKey.trim()));
-    let plainName = plainNameFrom(srcName);
+    let plainName = logicalName(srcName);
     if (plainName === srcName) plainName = srcName + '.decrypted.yaml';
 
     // 尝试写回同目录；失败则退化为未保存标签页
@@ -591,7 +675,7 @@ function renderSettings() {
   </style>
   <div class="agewd">
     <h3>Age WebDAV</h3>
-    <div class="hint">把当前编辑的 YAML 用 age（ML-KEM-768 + X25519）加密后上传到 WebDAV；也可从远程打开 .age 解密编辑，或直接打开未加密的文本文件。私钥/密码存入 Acode 加密存储，公钥与服务器信息存在插件本地配置。</div>
+    <div class="hint">把当前编辑的 YAML 用 age（ML-KEM-768 + X25519）加密后上传到 WebDAV；也可从远程打开 .age 解密、.b64 自动解码，或直接打开未加密的文本文件。私钥/密码存入 Acode 加密存储，公钥与服务器信息存在插件本地配置。</div>
 
     <div class="row">
       <button id="agewd-do-upload">加密并上传当前文件</button>
@@ -599,6 +683,7 @@ function renderSettings() {
     </div>
     <div class="row">
       <button class="sec" id="agewd-do-upload-plain">仅上传（不加密）</button>
+      <button class="sec" id="agewd-do-upload-b64">Base64 编码上传</button>
       <button class="sec" id="agewd-do-decrypt">解密当前文件</button>
     </div>
 
@@ -655,6 +740,10 @@ function renderSettings() {
   $('agewd-do-upload-plain').onclick = async () => {
     page.hide();
     await cmdPlainUpload();
+  };
+  $('agewd-do-upload-b64').onclick = async () => {
+    page.hide();
+    await cmdB64Upload();
   };
   $('agewd-do-decrypt').onclick = async () => {
     page.hide();
@@ -776,8 +865,14 @@ export function init(acode, baseUrl, $page, options) {
       exec: cmdPlainUpload,
     },
     {
+      name: 'agewebdav.upload-b64',
+      description: 'Age: Base64 编码当前文件并上传',
+      requiresView: true,
+      exec: cmdB64Upload,
+    },
+    {
       name: 'agewebdav.open',
-      description: 'Age: 从 WebDAV 打开（自动识别加密/明文）',
+      description: 'Age: 从 WebDAV 打开（自动识别加密/Base64/明文）',
       requiresView: false,
       exec: cmdOpenRemote,
     },
