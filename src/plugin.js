@@ -684,6 +684,8 @@ function renderSettings() {
     <div class="row">
       <button class="sec" id="agewd-do-upload-plain">仅上传（不加密）</button>
       <button class="sec" id="agewd-do-upload-b64">Base64 编码上传</button>
+    </div>
+    <div class="row">
       <button class="sec" id="agewd-do-decrypt">解密当前文件</button>
     </div>
 
